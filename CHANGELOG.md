@@ -3,6 +3,10 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
+## Unreleased
+
+`pkg/registry`: a release role's GitHub-OIDC trust can now also require the `job_workflow_ref` claim. `ReleaseRoleConfig.WorkflowRefPatterns` (new, optional) adds `token.actions.githubusercontent.com:job_workflow_ref` to the CI statement's `StringLike`, and the registry config takes it per project as `release.overrides.<project>.workflow_refs: [..]` (literal patterns, carried on `ReleaseTarget.WorkflowRefs`). Empty or absent adds no condition: the trust policy is byte for byte the one built from `sub` alone, so nothing existing changes and no project sets it yet. For a job in a reusable workflow the claim names the called workflow, not the caller's file, and a value that matches no real token locks the project's releases out; verify one with a real assume from the project's own release workflow in a non-production account before setting it. Entries that are empty or contain whitespace, and a `WorkflowRefPatterns` on a role with no `SubjectPatterns`, are refused. The CodeArtifact reader role is not conditioned by it.
+
 ## v0.8.0
 
 `pkg/registry`, stable buckets: **`DeployS3` with the stable kind now turns on S3 Object Lock** (GOVERNANCE, default retention 100 years) as a resource of its own, `<bucket>-object-lock`, ordered after versioning. The bucket resource is unchanged, so a preview of an existing stable bucket shows one create and no replace. (Setting `objectLockEnabled` on the bucket forces a replace, so this change never does that.) The bucket policy gains `DenyGovernanceBypassOutsideBreakGlass`, which denies `s3:BypassGovernanceRetention` to every principal outside the new `DeployS3Config.BreakGlassPrincipalARNs`; with the list empty, nobody may bypass the lock. `DeployS3Config.BreakGlassPermissionSet` names an Identity Center permission set instead, and the library adds the pattern of its role in the bucket's account. Before you bump: Object Lock cannot be turned off once it is on, and every object written afterwards is retained for 100 years. Preview buckets are unchanged.
