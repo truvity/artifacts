@@ -19,6 +19,21 @@ func CreateS3Bucket(
 	accountID string,
 	region string,
 ) (*s3.Bucket, error) {
+	bucket, _, err := createS3Bucket(c, logger, awsProvider, name, accountID, region)
+
+	return bucket, err
+}
+
+// createS3Bucket is CreateS3Bucket that also returns the versioning resource,
+// which the Object Lock layer must be ordered after.
+func createS3Bucket(
+	c *pulumi.Context,
+	logger *slog.Logger,
+	awsProvider *aws.Provider,
+	name string,
+	accountID string,
+	region string,
+) (*s3.Bucket, pulumi.Resource, error) {
 	ctx := c.Context()
 
 	bucketName := ArtifactsBucketName(accountID, region)
@@ -29,23 +44,25 @@ func CreateS3Bucket(
 		slog.String("region", region),
 	)
 
-	// Create S3 bucket
+	// Create S3 bucket. objectLockEnabled is deliberately NOT set here: on
+	// this resource it forces a replace, which would delete every release in
+	// an existing bucket. The lock is its own resource (ConfigureS3ObjectLock).
 	bucket, err := s3.NewBucket(c, name, &s3.BucketArgs{
 		Bucket: pulumi.String(bucketName),
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
-		return nil, fmt.Errorf("create S3 bucket %s: %w", bucketName, err)
+		return nil, nil, fmt.Errorf("create S3 bucket %s: %w", bucketName, err)
 	}
 
 	// Enable versioning (SDK v7: separate resource)
-	_, err = s3.NewBucketVersioningV2(c, fmt.Sprintf("%s-versioning", name), &s3.BucketVersioningV2Args{
+	versioning, err := s3.NewBucketVersioningV2(c, fmt.Sprintf("%s-versioning", name), &s3.BucketVersioningV2Args{
 		Bucket: bucket.ID(),
 		VersioningConfiguration: &s3.BucketVersioningV2VersioningConfigurationArgs{
 			Status: pulumi.String("Enabled"),
 		},
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
-		return nil, fmt.Errorf("enable bucket versioning: %w", err)
+		return nil, nil, fmt.Errorf("enable bucket versioning: %w", err)
 	}
 
 	// Configure encryption (SDK v7: separate resource)
@@ -60,7 +77,7 @@ func CreateS3Bucket(
 		},
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
-		return nil, fmt.Errorf("configure bucket encryption: %w", err)
+		return nil, nil, fmt.Errorf("configure bucket encryption: %w", err)
 	}
 
 	// Prevent accidental public access (SDK v7: separate resource)
@@ -72,7 +89,7 @@ func CreateS3Bucket(
 		RestrictPublicBuckets: pulumi.Bool(true),
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
-		return nil, fmt.Errorf("configure public access block: %w", err)
+		return nil, nil, fmt.Errorf("configure public access block: %w", err)
 	}
 
 	// NOTE: Bucket policy (HTTPS-only + cross-account access) is applied by
@@ -84,7 +101,7 @@ func CreateS3Bucket(
 		slog.String("bucket_name", bucketName),
 	)
 
-	return bucket, nil
+	return bucket, versioning, nil
 }
 
 // ExportS3BucketURL exports the bucket URL with a sanitized name

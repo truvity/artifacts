@@ -34,6 +34,11 @@ type (
 		// Retiring names the project's ECR components marked for removal;
 		// only those repositories get force-delete (Config.ForceDelete).
 		Retiring []string
+
+		// Lifecycle overrides the kind's default retention. Preview only:
+		// a deployment sets PinnedPreviewECRLifecycle() here once the
+		// pinner runs. A stable repository is append-only and refuses it.
+		Lifecycle *ECRLifecyclePolicy
 	}
 
 	// DeployS3Config holds configuration for S3 bucket deployment
@@ -52,6 +57,13 @@ type (
 
 		// Reader accounts for cross-account access
 		ReaderAccounts ReaderAccountIDs
+
+		// BreakGlassPrincipalARNs are the only principals the bucket policy
+		// leaves able to use s3:BypassGovernanceRetention on a locked
+		// (stable) bucket, matched against aws:PrincipalArn (patterns
+		// allowed). Empty denies the bypass to everyone, so nothing can
+		// remove a locked release until a break-glass path is named.
+		BreakGlassPrincipalARNs []string
 	}
 )
 
@@ -74,6 +86,14 @@ func DeployECR(c *pulumi.Context, logger *slog.Logger, cfg DeployECRConfig) erro
 	tagMutability := TagMutabilityForKind(cfg.Kind)
 	tagMutabilityExclusionFilters := TagMutabilityExclusionFiltersForKind(cfg.Kind)
 	lifecyclePolicy := ECRLifecyclePolicyForKind(cfg.Kind)
+	if cfg.Lifecycle != nil {
+		if cfg.Kind == RepositoryKindStable {
+			return fmt.Errorf("deploy ECR %s: a stable repository is append-only and takes no lifecycle override", cfg.Project.Name)
+		}
+
+		lifecyclePolicy = *cfg.Lifecycle
+	}
+
 	readerAccounts := DefaultReaderAccountsForKind(cfg.Kind, cfg.ReaderAccounts)
 
 	logger.InfoContext(ctx, "repository configuration",
@@ -120,6 +140,7 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 
 	// Determine policies based on repository kind
 	lifecyclePolicy := S3LifecyclePolicyForKind(cfg.Kind)
+	objectLock := S3ObjectLockForKind(cfg.Kind)
 	readerAccounts := DefaultReaderAccountsForKind(cfg.Kind, cfg.ReaderAccounts)
 
 	// Deploy S3 bucket (single bucket per kind per region, shared across all projects)
@@ -128,7 +149,7 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 	bucket, err := deployS3Bucket(
 		c, logger, awsProvider,
 		bucketResourceName, accountID, cfg.Region,
-		lifecyclePolicy, readerAccounts,
+		lifecyclePolicy, objectLock, readerAccounts, cfg.BreakGlassPrincipalARNs,
 	)
 	if err != nil {
 		return fmt.Errorf("deploy S3 bucket: %w", err)
@@ -208,7 +229,9 @@ func deployS3Bucket(
 	accountID string,
 	region string,
 	lifecyclePolicy S3LifecyclePolicy,
+	objectLock S3ObjectLockPolicy,
 	readerAccounts []string,
+	breakGlassPrincipalARNs []string,
 ) (*s3.Bucket, error) {
 	ctx := c.Context()
 
@@ -218,9 +241,14 @@ func deployS3Bucket(
 	)
 
 	// Layer 1: Create bucket
-	bucket, err := CreateS3Bucket(c, logger, awsProvider, name, accountID, region)
+	bucket, versioning, err := createS3Bucket(c, logger, awsProvider, name, accountID, region)
 	if err != nil {
 		return nil, fmt.Errorf("create bucket: %w", err)
+	}
+
+	// Layer 1b: Object Lock (stable only), ordered after versioning
+	if err := ConfigureS3ObjectLock(c, logger, awsProvider, bucket, versioning, name, objectLock); err != nil {
+		return nil, fmt.Errorf("configure S3 object lock: %w", err)
 	}
 
 	// Layer 2: Configure lifecycle
@@ -233,7 +261,8 @@ func deployS3Bucket(
 		OwnerAccountID: accountID,
 		ReaderAccounts: readerAccounts,
 	}
-	if err := ConfigureS3Access(c, logger, awsProvider, bucket, name, accessConfig); err != nil {
+	locked := S3LockedAccess{Locked: objectLock.Enabled(), BreakGlassPrincipalARNs: breakGlassPrincipalARNs}
+	if err := configureS3Access(c, logger, awsProvider, bucket, name, accessConfig, locked); err != nil {
 		return nil, fmt.Errorf("configure S3 access: %w", err)
 	}
 

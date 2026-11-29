@@ -22,6 +22,63 @@ func ConfigureS3Access(
 	resourceName string,
 	access AccessConfig,
 ) error {
+	return configureS3Access(c, logger, awsProvider, bucket, resourceName, access, S3LockedAccess{})
+}
+
+// S3LockedAccess is what the bucket policy of an Object-Locked bucket adds.
+type S3LockedAccess struct {
+	// Locked is true when the bucket carries Object Lock (stable).
+	Locked bool
+	// BreakGlassPrincipalARNs may still use s3:BypassGovernanceRetention.
+	// Without this deny, any role with s3:* in the owner account could
+	// delete a GOVERNANCE-locked release, and the lock would be advisory.
+	BreakGlassPrincipalARNs []string
+}
+
+// denyGovernanceBypassStatement denies s3:BypassGovernanceRetention to every
+// principal outside the break-glass list. An empty list has no condition and
+// denies it to everyone.
+func denyGovernanceBypassStatement(bucketARN string, breakGlass []string) iam.GetPolicyDocumentStatement {
+	effectDeny := string(iam.PolicyStatementEffectDENY)
+
+	statement := iam.GetPolicyDocumentStatement{
+		Sid:    pulumi.StringRef("DenyGovernanceBypassOutsideBreakGlass"),
+		Effect: &effectDeny,
+		Principals: []iam.GetPolicyDocumentStatementPrincipal{
+			{
+				Type:        principalAWS,
+				Identifiers: []string{"*"},
+			},
+		},
+		Actions: []string{s3BypassGovernance},
+		Resources: []string{
+			bucketARN,
+			bucketARN + "/*",
+		},
+	}
+
+	if len(breakGlass) > 0 {
+		statement.Conditions = []iam.GetPolicyDocumentStatementCondition{
+			{
+				Test:     "ArnNotLike",
+				Variable: "aws:PrincipalArn",
+				Values:   breakGlass,
+			},
+		}
+	}
+
+	return statement
+}
+
+func configureS3Access(
+	c *pulumi.Context,
+	logger *slog.Logger,
+	awsProvider *aws.Provider,
+	bucket *s3.Bucket,
+	resourceName string,
+	access AccessConfig,
+	locked S3LockedAccess,
+) error {
 	ctx := c.Context()
 
 	// Build owner account ARN
@@ -144,6 +201,11 @@ func ConfigureS3Access(
 				slog.String("bucket", resourceName),
 				slog.Int("lambda_accounts", len(access.ReaderAccounts)),
 			)
+		}
+
+		// Statement 4: on a locked bucket, only break-glass may bypass the lock
+		if locked.Locked {
+			statements = append(statements, denyGovernanceBypassStatement(bucketARN, locked.BreakGlassPrincipalARNs))
 		}
 
 		// Convert to JSON

@@ -3,6 +3,12 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
+## Unreleased
+
+`pkg/registry`, stable buckets: **`DeployS3` with the stable kind now turns on S3 Object Lock** (GOVERNANCE, default retention 100 years) as a resource of its own, `<bucket>-object-lock`, ordered after versioning. The bucket resource is unchanged, so a preview of an existing stable bucket shows one create and no replace. (Setting `objectLockEnabled` on the bucket forces a replace, so this change never does that.) The bucket policy gains `DenyGovernanceBypassOutsideBreakGlass`, which denies `s3:BypassGovernanceRetention` to every principal outside the new `DeployS3Config.BreakGlassPrincipalARNs`; with the list empty, nobody may bypass the lock. Before you bump: Object Lock cannot be turned off once it is on, and every object written afterwards is retained for 100 years. Preview buckets are unchanged.
+
+`pkg/registry`, preview ECR: `ECRLifecyclePolicy` gains `MaxAgeDays` and `PinTagPrefix`, and `PinnedPreviewECRLifecycle()` expires images 14 days after push unless they carry a `pin-` tag. That tag comes from a pinner, whose contract is in the field's doc. It is opt-in through the new `DeployECRConfig.Lifecycle`, which a stable repository refuses. The default stays "keep the last 750", so nothing changes until a deployment opts in, which it should do only once its pinner runs.
+
 ## v0.7.1
 
 - `github.com/klauspost/compress` v1.20.3, which fixes GO-2026-6865 (a panic decoding two-block frames).
