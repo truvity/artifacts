@@ -34,8 +34,118 @@ type (
 		// Note the unit is IMAGES, not builds. At ~5 images per multi-arch
 		// build, 750 images is roughly 150 builds.
 		KeepLast int
+
+		// MaxAgeDays, when set, replaces KeepLast with the pinned age rule:
+		// every image is expired
+		// MaxAgeDays after it was pushed, unless it carries a tag starting
+		// with PinTagPrefix. Set only on preview repositories; KeepLast and
+		// MaxAgeDays are mutually exclusive.
+		//
+		// The pinner's contract, for whichever controller runs it:
+		//   - A digest is pinned while any declared preview or ephemeral
+		//     lane renders it: its Freight in a preview Warehouse, or its
+		//     digest in that lane's gitops values.
+		//   - The pinner adds the tag "<PinTagPrefix><lane>" to each pinned
+		//     digest (preview repositories are MUTABLE, so it may), and
+		//     removes it once no lane of that name renders the digest. A
+		//     digest pinned by two lanes carries two tags.
+		//   - Untagging is the only way an image becomes collectable again;
+		//     the pinner never deletes images itself. ECR acts within a day,
+		//     so a pin must land well inside MaxAgeDays of the push.
+		//   - Stable repositories are never pinned: they have no lifecycle.
+		MaxAgeDays int
+
+		// PinTagPrefix is the tag prefix the pinner writes ("pin-").
+		PinTagPrefix string
 	}
 )
+
+const (
+	// DefaultPinTagPrefix is the prefix of the pinner's tags.
+	DefaultPinTagPrefix = "pin-"
+
+	// pinnedCountNumber is the count a protecting rule keeps. ECR protects
+	// an image matched by a higher-priority rule from every lower-priority
+	// rule, so "keep up to this many pinned images" is how ECR says "never
+	// expire a pinned image"; no estate pins anywhere near this many.
+	pinnedCountNumber = 10000
+
+	lifecycleCountTypeSincePushed = "sinceImagePushed"
+	lifecycleCountUnitDays        = "days"
+)
+
+// PinnedPreviewECRLifecycle is the pinned preview retention: expire 14 days
+// after push unless pinned. A deployment switches to it only once
+// the pinner runs; before that it would expire images that lanes still use.
+func PinnedPreviewECRLifecycle() ECRLifecyclePolicy {
+	return ECRLifecyclePolicy{MaxAgeDays: 14, PinTagPrefix: DefaultPinTagPrefix}
+}
+
+// Validate refuses a policy that sets both retention forms, or an age rule
+// with no pin prefix (which would expire pinned images).
+func (p ECRLifecyclePolicy) Validate() error {
+	if p.MaxAgeDays > 0 && p.KeepLast > 0 {
+		return fmt.Errorf("lifecycle: KeepLast (%d) and MaxAgeDays (%d) are mutually exclusive", p.KeepLast, p.MaxAgeDays)
+	}
+
+	if p.MaxAgeDays > 0 && p.PinTagPrefix == "" {
+		return fmt.Errorf("lifecycle: MaxAgeDays needs a PinTagPrefix, or pinned images would expire")
+	}
+
+	return nil
+}
+
+// rules returns the lifecycle rules of the policy, highest priority first.
+func (p ECRLifecyclePolicy) rules() []ecr.GetLifecyclePolicyDocumentRule {
+	if p.MaxAgeDays > 0 {
+		return []ecr.GetLifecyclePolicyDocumentRule{
+			{
+				Priority:    1,
+				Description: stringPtr(fmt.Sprintf("Protect images tagged %s* (pinned by a lane)", p.PinTagPrefix)),
+				Selection: ecr.GetLifecyclePolicyDocumentRuleSelection{
+					TagStatus:      "tagged",
+					TagPrefixLists: []string{p.PinTagPrefix},
+					CountType:      lifecycleCountType,
+					CountNumber:    pinnedCountNumber,
+				},
+				Action: &ecr.GetLifecyclePolicyDocumentRuleAction{Type: lifecycleAction},
+			},
+			{
+				Priority:    2,
+				Description: stringPtr(fmt.Sprintf("Expire images %d days after push", p.MaxAgeDays)),
+				Selection: ecr.GetLifecyclePolicyDocumentRuleSelection{
+					// "any", as for KeepLast: a manifest list and its
+					// platform children age out together.
+					TagStatus:   "any",
+					CountType:   lifecycleCountTypeSincePushed,
+					CountUnit:   stringPtr(lifecycleCountUnitDays),
+					CountNumber: p.MaxAgeDays,
+				},
+				Action: &ecr.GetLifecyclePolicyDocumentRuleAction{Type: lifecycleAction},
+			},
+		}
+	}
+
+	if p.KeepLast > 0 {
+		return []ecr.GetLifecyclePolicyDocumentRule{{
+			Priority: 1,
+			Description: stringPtr(fmt.Sprintf(
+				"Keep the last %d images (any tag status)", p.KeepLast)),
+			Selection: ecr.GetLifecyclePolicyDocumentRuleSelection{
+				// "any", not "tagged": a manifest list and its platform children
+				// must age out together, and no pattern may gate the rule.
+				TagStatus:   "any",
+				CountType:   lifecycleCountType,
+				CountNumber: p.KeepLast,
+			},
+			Action: &ecr.GetLifecyclePolicyDocumentRuleAction{
+				Type: lifecycleAction,
+			},
+		}}
+	}
+
+	return nil
+}
 
 // DefaultPreviewECRLifecycle is the retention for snapshot registries
 // (the development account): keep a deep but bounded history.
@@ -66,29 +176,17 @@ func ConfigureLifecycle(
 ) error {
 	ctx := c.Context()
 
-	if policy.KeepLast <= 0 {
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+
+	rules := policy.rules()
+	if len(rules) == 0 {
 		logger.InfoContext(ctx, "skipping lifecycle policy (append-only mode)",
 			slog.String("repository", resourceName),
 		)
-
 		return nil
 	}
-
-	rules := []ecr.GetLifecyclePolicyDocumentRule{{
-		Priority: 1,
-		Description: stringPtr(fmt.Sprintf(
-			"Keep the last %d images (any tag status)", policy.KeepLast)),
-		Selection: ecr.GetLifecyclePolicyDocumentRuleSelection{
-			// "any", not "tagged": a manifest list and its platform children
-			// must age out together, and no pattern may gate the rule.
-			TagStatus:   "any",
-			CountType:   lifecycleCountType,
-			CountNumber: policy.KeepLast,
-		},
-		Action: &ecr.GetLifecyclePolicyDocumentRuleAction{
-			Type: lifecycleAction,
-		},
-	}}
 
 	lifecyclePolicyDoc, err := ecr.GetLifecyclePolicyDocument(c, &ecr.GetLifecyclePolicyDocumentArgs{
 		Rules: rules,
@@ -108,6 +206,7 @@ func ConfigureLifecycle(
 	logger.InfoContext(ctx, "lifecycle policy applied",
 		slog.String("repository", resourceName),
 		slog.Int("keep_last", policy.KeepLast),
+		slog.Int("max_age_days", policy.MaxAgeDays),
 	)
 
 	return nil
