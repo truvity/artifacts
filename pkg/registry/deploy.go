@@ -64,6 +64,15 @@ type (
 		// allowed). Empty denies the bypass to everyone, so nothing can
 		// remove a locked release until a break-glass path is named.
 		BreakGlassPrincipalARNs []string
+
+		// BreakGlassPermissionSet names an IAM Identity Center permission
+		// set whose provisioned role in AccountID is break-glass. The
+		// library turns it into the role pattern
+		// arn:aws:iam::<AccountID>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<name>_*
+		// (any region segment, any suffix: AWS changes the suffix when the
+		// permission set is re-provisioned) and adds it to
+		// BreakGlassPrincipalARNs.
+		BreakGlassPermissionSet string
 	}
 )
 
@@ -149,7 +158,7 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 	bucket, err := deployS3Bucket(
 		c, logger, awsProvider,
 		bucketResourceName, accountID, cfg.Region,
-		lifecyclePolicy, objectLock, readerAccounts, cfg.BreakGlassPrincipalARNs,
+		lifecyclePolicy, objectLock, readerAccounts, cfg.breakGlassPrincipals(),
 	)
 	if err != nil {
 		return fmt.Errorf("deploy S3 bucket: %w", err)
@@ -270,4 +279,21 @@ func deployS3Bucket(
 	ExportS3BucketURL(c, bucket, name)
 
 	return bucket, nil
+}
+
+// SSOPermissionSetRolePattern is the ARN pattern of the role IAM Identity
+// Center provisions for a permission set in an account. Region segment and
+// suffix are wildcards: the suffix changes on every re-provision.
+func SSOPermissionSetRolePattern(accountID, permissionSet string) string {
+	return fmt.Sprintf("arn:aws:iam::%s:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_%s_*", accountID, permissionSet)
+}
+
+// breakGlassPrincipals is the explicit list plus the permission set's role.
+func (cfg DeployS3Config) breakGlassPrincipals() []string {
+	principals := slices.Clone(cfg.BreakGlassPrincipalARNs)
+	if cfg.BreakGlassPermissionSet != "" {
+		principals = append(principals, SSOPermissionSetRolePattern(cfg.AccountID, cfg.BreakGlassPermissionSet))
+	}
+
+	return principals
 }
