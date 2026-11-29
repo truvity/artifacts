@@ -41,6 +41,12 @@ func (r *inputRecorder) Call(args pulumi.MockCallArgs) (resource.PropertyMap, er
 func deployS3For(t *testing.T, kind RepositoryKind, breakGlass []string) map[string][]resource.PropertyMap {
 	t.Helper()
 
+	return deployS3With(t, DeployS3Config{Kind: kind, BreakGlassPrincipalARNs: breakGlass})
+}
+
+func deployS3With(t *testing.T, cfg DeployS3Config) map[string][]resource.PropertyMap {
+	t.Helper()
+
 	rec := &inputRecorder{}
 	logger := slog.New(slog.DiscardHandler)
 
@@ -50,13 +56,11 @@ func deployS3For(t *testing.T, kind RepositoryKind, breakGlass []string) map[str
 			return err
 		}
 
-		return DeployS3(c, logger, DeployS3Config{
-			Region:                  "eu-central-1",
-			Kind:                    kind,
-			AWSProvider:             provider,
-			AccountID:               "111122223333",
-			BreakGlassPrincipalARNs: breakGlass,
-		})
+		cfg.Region = "eu-central-1"
+		cfg.AWSProvider = provider
+		cfg.AccountID = "111122223333"
+
+		return DeployS3(c, logger, cfg)
 	}, pulumi.WithMocks("test", "test", rec)))
 
 	return rec.inputs
@@ -207,4 +211,39 @@ func TestDeployECRRefusesALifecycleOnStable(t *testing.T) {
 
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "append-only"), err.Error())
+}
+
+// The break-glass permission set becomes the role pattern of its account, and
+// it is the ONLY principal the deny exempts: a deployer's role (any other
+// permission set, e.g. role-admin) stays refused the bypass. The deny names
+// one action, so the policy cannot lock the deployer out of the bucket.
+func TestBreakGlassPermissionSetIsTheOnlyExemption(t *testing.T) {
+	statement := statementBySid(t, bucketPolicy(t, deployS3With(t, DeployS3Config{
+		Kind:                    RepositoryKindStable,
+		BreakGlassPermissionSet: "role-breakglass",
+	})), "DenyGovernanceBypassOutsideBreakGlass")
+
+	assert.Equal(t, []any{"s3:BypassGovernanceRetention"}, statement["Action"], "the deny must name only the bypass")
+
+	exempt := statement["Condition"].(map[string]any)["ArnNotLike"].(map[string]any)["aws:PrincipalArn"]
+	assert.Equal(t,
+		[]any{"arn:aws:iam::111122223333:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_role-breakglass_*"},
+		exempt)
+	assert.NotContains(t, exempt, "role-admin")
+}
+
+func TestOnlyTheBypassIsDeniedOnALockedBucket(t *testing.T) {
+	policy := bucketPolicy(t, deployS3For(t, RepositoryKindStable, nil))
+
+	var doc struct {
+		Statement []map[string]any
+	}
+	require.NoError(t, json.Unmarshal([]byte(policy), &doc))
+
+	for _, s := range doc.Statement {
+		if s["Effect"] != "Deny" || s["Sid"] == "DenyNonHTTPS" {
+			continue
+		}
+		assert.Equal(t, []any{"s3:BypassGovernanceRetention"}, s["Action"], "statement %v", s["Sid"])
+	}
 }
