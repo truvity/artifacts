@@ -9,6 +9,8 @@ them, and for anything breaking, what to do.
 
 `pkg/registry`, preview ECR: `ECRLifecyclePolicy` gains `MaxAgeDays` and `PinTagPrefix`, and `PinnedPreviewECRLifecycle()` expires images 14 days after push unless they carry a `pin-` tag. That tag comes from a pinner, whose contract is in the field's doc. It is opt-in through the new `DeployECRConfig.Lifecycle`, which a stable repository refuses. The default stays "keep the last 750", so nothing changes until a deployment opts in, which it should do only once its pinner runs.
 
+- `go.opentelemetry.io/otel` and its SDK, exporters and log modules move to v1.47.0 (indirect), which fixes GO-2026-6974. No API change.
+
 ## v0.7.1
 
 - `github.com/klauspost/compress` v1.20.3, which fixes GO-2026-6865 (a panic decoding two-block frames).
