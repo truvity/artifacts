@@ -3,7 +3,7 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
-## Unreleased
+## v0.9.0
 
 `pkg/registry`: a release role's GitHub-OIDC trust can now also require the `job_workflow_ref` claim. `ReleaseRoleConfig.WorkflowRefPatterns` (new, optional) adds `token.actions.githubusercontent.com:job_workflow_ref` to the CI statement's `StringLike`, and the registry config takes it per project as `release.overrides.<project>.workflow_refs: [..]` (literal patterns, carried on `ReleaseTarget.WorkflowRefs`). Empty or absent adds no condition: the trust policy is byte for byte the one built from `sub` alone, so nothing existing changes and no project sets it yet. For a job in a reusable workflow the claim names the called workflow, not the caller's file, and a value that matches no real token locks the project's releases out; verify one with a real assume from the project's own release workflow in a non-production account before setting it. Entries that are empty or contain whitespace, and a `WorkflowRefPatterns` on a role with no `SubjectPatterns`, are refused. The CodeArtifact reader role is not conditioned by it.
 
