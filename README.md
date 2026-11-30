@@ -9,7 +9,7 @@ public or private, who may write, how it is named and versioned).
 
 | What | Where |
 | --- | --- |
-| Go module `github.com/truvity/artifacts` | `go get github.com/truvity/artifacts@v0.7.0` |
+| Go module `github.com/truvity/artifacts` | `go get github.com/truvity/artifacts@v0.8.0` |
 | `pkg/registry` — ECR repositories per project and tier, lifecycle, repository policies, release roles (GitHub OIDC), the warm BuildKit cache, read-only CodeArtifact reader roles, the Lambda archive bucket | Go package, Pulumi functions |
 | `pkg/ecrcache` — the standard ECR pull-through cache rules, credentials injected | Go package, over `github.com/truvity/k8s` |
 | `pkg/codeartifact` — a CodeArtifact domain and its repositories (upstreams, external connection), adoption of existing ones by import | Go package, Pulumi functions |
@@ -57,7 +57,7 @@ one ships with an alias.
 ## Install and a worked example
 
 ```sh
-go get github.com/truvity/artifacts@v0.7.0
+go get github.com/truvity/artifacts@v0.8.0
 ```
 
 ```go
