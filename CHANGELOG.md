@@ -3,6 +3,10 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
+## v0.10.0
+
+`pkg/registry`: **`DeployS3Config.Vendor` (new, optional) names the Lambda-archive bucket by its vendor**: `<vendor>-artifacts-<account-id>-<short region>`, for example `trustform-artifacts-<account-id>-euc1` (`VendorBucketName`, new; `eu-central-1` is `euc1`, `eu-west-1` `euw1`, `eu-north-1` `eun1`; any other region is refused, not guessed; a vendor must be a lower-case name segment). Until now the bucket was always `artifacts-<account-id>-<region>`, one per account, so a second owner's bucket in a shared account (TrustForm's preview bucket in the shared devel account, beside kernel's) would have collided, and the name did not follow NAME-2 (vendor first) and NAME-8 (short region) of arch's naming rules. The bucket's kind-by-kind behaviour is unchanged (preview lifecycle, stable Object Lock, access by readers). **Upgrade:** none: `Vendor` empty keeps the existing name, so a bucket already deployed does not move.
+
 ## v0.9.0
 
 `pkg/registry`: a release role's GitHub-OIDC trust can now also require the `job_workflow_ref` claim. `ReleaseRoleConfig.WorkflowRefPatterns` (new, optional) adds `token.actions.githubusercontent.com:job_workflow_ref` to the CI statement's `StringLike`, and the registry config takes it per project as `release.overrides.<project>.workflow_refs: [..]` (literal patterns, carried on `ReleaseTarget.WorkflowRefs`). Empty or absent adds no condition: the trust policy is byte for byte the one built from `sub` alone, so nothing existing changes and no project sets it yet. For a job in a reusable workflow the claim names the called workflow, not the caller's file, and a value that matches no real token locks the project's releases out; verify one with a real assume from the project's own release workflow in a non-production account before setting it. Entries that are empty or contain whitespace, and a `WorkflowRefPatterns` on a role with no `SubjectPatterns`, are refused. The CodeArtifact reader role is not conditioned by it.

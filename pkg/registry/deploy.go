@@ -55,6 +55,14 @@ type (
 		// AccountID is the AWS account ID (owner) the bucket lives in
 		AccountID string
 
+		// Vendor, when set, names the bucket `<vendor>-artifacts-<account-id>-<short
+		// region>` (VendorBucketName) instead of `artifacts-<account-id>-<region>`.
+		// It is how a vendor's nexus keeps its Lambda archives in a shared account
+		// (shared-devel) beside another owner's `artifacts-...` bucket without a
+		// clash, and how a new bucket follows NAME-2 and NAME-8. Empty keeps the
+		// existing name, so a bucket already deployed does not move.
+		Vendor string
+
 		// Reader accounts for cross-account access
 		ReaderAccounts ReaderAccountIDs
 
@@ -155,9 +163,17 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 	// Deploy S3 bucket (single bucket per kind per region, shared across all projects)
 	// Bucket name is generated from accountID and region (not project-specific)
 	bucketResourceName := fmt.Sprintf("artifacts-%s-%s", string(cfg.Kind), cfg.Region)
+	bucketName := ArtifactsBucketName(accountID, cfg.Region)
+	if cfg.Vendor != "" {
+		var err error
+		if bucketName, err = VendorBucketName(cfg.Vendor, accountID, cfg.Region); err != nil {
+			return fmt.Errorf("S3 bucket name: %w", err)
+		}
+		bucketResourceName = fmt.Sprintf("%s-artifacts-%s-%s", cfg.Vendor, string(cfg.Kind), cfg.Region)
+	}
 	bucket, err := deployS3Bucket(
 		c, logger, awsProvider,
-		bucketResourceName, accountID, cfg.Region,
+		bucketResourceName, bucketName, accountID, cfg.Region,
 		lifecyclePolicy, objectLock, readerAccounts, cfg.breakGlassPrincipals(),
 	)
 	if err != nil {
@@ -168,7 +184,7 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 
 	logger.InfoContext(ctx, "S3 bucket deployment completed",
 		slog.String("kind", string(cfg.Kind)),
-		slog.String("bucket_name", fmt.Sprintf("artifacts-%s-%s", accountID, cfg.Region)),
+		slog.String("bucket_name", bucketName),
 	)
 
 	return nil
@@ -235,6 +251,7 @@ func deployS3Bucket(
 	logger *slog.Logger,
 	awsProvider *aws.Provider,
 	name string,
+	bucketName string,
 	accountID string,
 	region string,
 	lifecyclePolicy S3LifecyclePolicy,
@@ -245,12 +262,12 @@ func deployS3Bucket(
 	ctx := c.Context()
 
 	logger.InfoContext(ctx, "creating S3 bucket",
-		slog.String("bucket_name", name),
+		slog.String("bucket_name", bucketName),
 		slog.String("region", region),
 	)
 
 	// Layer 1: Create bucket
-	bucket, versioning, err := createS3Bucket(c, logger, awsProvider, name, accountID, region)
+	bucket, versioning, err := createS3Bucket(c, logger, awsProvider, name, accountID, region, bucketName)
 	if err != nil {
 		return nil, fmt.Errorf("create bucket: %w", err)
 	}
