@@ -3,6 +3,7 @@ package registry
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/pulumi/pulumi-aws/sdk/v7/go/aws"
 	"github.com/pulumi/pulumi-aws/sdk/v7/go/aws/s3"
@@ -19,7 +20,7 @@ func CreateS3Bucket(
 	accountID string,
 	region string,
 ) (*s3.Bucket, error) {
-	bucket, _, err := createS3Bucket(c, logger, awsProvider, name, accountID, region)
+	bucket, _, err := createS3Bucket(c, logger, awsProvider, name, accountID, region, ArtifactsBucketName(accountID, region))
 
 	return bucket, err
 }
@@ -33,10 +34,9 @@ func createS3Bucket(
 	name string,
 	accountID string,
 	region string,
+	bucketName string,
 ) (*s3.Bucket, pulumi.Resource, error) {
 	ctx := c.Context()
-
-	bucketName := ArtifactsBucketName(accountID, region)
 
 	logger.DebugContext(ctx, "creating S3 bucket",
 		slog.String("bucket_name", bucketName),
@@ -108,6 +108,32 @@ func createS3Bucket(
 func ExportS3BucketURL(c *pulumi.Context, bucket *s3.Bucket, exportName string) {
 	sanitized := SanitizeExportName(exportName)
 	c.Export(fmt.Sprintf("bucket_%s_url", sanitized), bucket.BucketDomainName)
+}
+
+// shortRegions are the short region codes of bucket names (NAME-8: a new
+// bucket carries `-euc1`, not `-eu-central-1`).
+var shortRegions = map[string]string{
+	"eu-central-1": "euc1",
+	"eu-west-1":    "euw1",
+	"eu-north-1":   "eun1",
+}
+
+// VendorBucketName is the name of a vendor's bucket for its Lambda archives:
+// `<vendor>-artifacts-<account-id>-<short region>` (NAME-2, NAME-8: the vendor
+// is the first segment of a flat name on a shared account, and a new bucket
+// carries the short region code). It is the name DeployS3 gives a bucket when
+// DeployS3Config.Vendor is set; without a vendor the bucket keeps
+// ArtifactsBucketName's form.
+func VendorBucketName(vendor, accountID, region string) (string, error) {
+	short, ok := shortRegions[region]
+	if !ok {
+		return "", fmt.Errorf("no short code for region %q (add it to shortRegions)", region)
+	}
+	if vendor == "" || strings.ContainsAny(vendor, "_./ ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		return "", fmt.Errorf("vendor %q is not a lower-case bucket name segment", vendor)
+	}
+
+	return fmt.Sprintf("%s-artifacts-%s-%s", vendor, accountID, short), nil
 }
 
 // ArtifactsBucketName constructs the S3 bucket name for artifact storage.
