@@ -3,6 +3,10 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
+## Unreleased
+
+New helpers for a program that states its publish identities itself (docs/decisions/0002-release-role-helpers.md): `registry.DeployProjectReleaseRole` (a `release-<role>` role from a release override, with optional extra tag families; `ReleaseTagSubjects`, `CheckReleaseExtraTagPatterns` and `ProjectRepositoriesARN` beside it), `registry.DeployArchivePutGrant` and `ArchivePutPolicy` (publish Lambda archives, no delete), `ecrcache.DeployPullThroughGrant` (pull through one cache rule), and `pkg/githubsubject` (new), which looks up GitHub's numeric ids and states the immutable-form `subject_prefix`. The module now requires `github.com/pulumi/pulumi-github/sdk/v6` v6.15.0; only `pkg/githubsubject` imports it. **Upgrade:** none: nothing existing changes.
+
 ## v0.10.0
 
 `pkg/registry`: **`DeployS3Config.Vendor` (new, optional) names the Lambda-archive bucket by its vendor**: `<vendor>-artifacts-<account-id>-<short region>`, for example `trustform-artifacts-<account-id>-euc1` (`VendorBucketName`, new; `eu-central-1` is `euc1`, `eu-west-1` `euw1`, `eu-north-1` `eun1`; any other region is refused, not guessed; a vendor must be a lower-case name segment). Until now the bucket was always `artifacts-<account-id>-<region>`, one per account, so a second owner's bucket in a shared account (TrustForm's preview bucket in the shared devel account, beside kernel's) would have collided, and the name did not follow NAME-2 (vendor first) and NAME-8 (short region) of arch's naming rules. The bucket's kind-by-kind behaviour is unchanged (preview lifecycle, stable Object Lock, access by readers). **Upgrade:** none: `Vendor` empty keeps the existing name, so a bucket already deployed does not move.
