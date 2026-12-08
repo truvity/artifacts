@@ -44,7 +44,10 @@ without an alias.
   deployed. Readers are every account in `ReaderAccountIDs`.
 - `RepositoryKindPreview`: tags are mutable, the lifecycle keeps the last 750
   images, no publish roles exist. Readers are the kernel, sandbox and devel
-  account roles.
+  account roles. A caller may replace the retention, for the project
+  (`DeployECRConfig.Lifecycle`) or for single repositories
+  (`DeployECRConfig.RepositoryRules`, which states every rule and wins over the
+  former). A repository the caller does not name is unaffected.
 
 ## Release identity
 
