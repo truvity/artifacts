@@ -29,6 +29,9 @@ one ships with an alias in the same release.
 | | `aws:iam/rolePolicy:RolePolicy` | `release-policy-<project>` |
 | `DeployCIBuildkitCache` | repository and lifecycle | `ci-buildkit-cache`, `ci-buildkit-cache-lifecycle` |
 | `DeployCodeArtifactReaderRoles` | role and attachment | `codeartifact-reader-<project>`, `codeartifact-reader-attach-<project>` (the role is named `release-<project>-codeartifact`) |
+| `DeployProjectReleaseRole` | role and its policy | as `DeployReleaseRoles`, with the caller's `Role` for `<project>` |
+| `DeployArchivePutGrant` | `aws:iam/rolePolicy:RolePolicy` | `<role>-lambda-archives-put` (the inline policy is `lambda-archives-put`) |
+| `ecrcache.DeployPullThroughGrant` | `aws:iam/rolePolicy:RolePolicy` | `<role>-pull-through-<prefix>` (the inline policy is `pull-through-<prefix>`) |
 | `ecrcache.Deploy` | component | `ecr-cache`, with the children `ptc-rule-<prefix>`, `ptc-secret-<prefix>`, `ptc-secret-version-<prefix>` |
 | `codeartifact.Deploy` | `aws:codeartifact/domain:Domain` | `codeartifact-<domain>` |
 | | `aws:codeartifact/repository:Repository` | `codeartifact-<domain>-<repository>` |
@@ -62,6 +65,13 @@ signs for the project's repository on its release tag.
   review, not at tag time.
 - The read-only CodeArtifact role trusts the same subject, plus optionally extra
   tag families and named GitHub environments. It widens read, never write.
+- `DeployProjectReleaseRole` is the exception to "exactly one subject": the
+  extra tag families the caller states may publish too. They are tags of the
+  same repository, never a branch; each needs literal text before its wildcard.
+- `pkg/githubsubject` is the exception to "stated, never composed": it composes
+  the immutable-id form from ids GitHub answers with (or ids the caller gives),
+  and only that form. Use it only for repositories GitHub signs that way. It
+  replaces whatever prefix was stated.
 
 ## Credentials
 

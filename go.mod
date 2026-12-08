@@ -6,6 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/pulumi/pulumi-aws/sdk/v7 v7.48.0
+	github.com/pulumi/pulumi-github/sdk/v6 v6.15.0
 	github.com/pulumi/pulumi/sdk/v3 v3.267.0
 	github.com/stretchr/testify v1.12.1
 	github.com/truvity/k8s v0.8.0
