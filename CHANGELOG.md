@@ -3,6 +3,10 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
+## Unreleased
+
+`pkg/registry`, preview ECR: **`DeployECRConfig.RepositoryRules` (new, optional) states the whole lifecycle policy of single repositories**, keyed by component (an entry of `Project.ECR`), as `ECRLifecycleRules` (new; `ECRLifecycleRule` has `yaml` tags so a caller can keep the rules in its own file). A repository it names takes these rules instead of the kind's default or `Lifecycle`; the resource name is the same, so an existing policy updates in place. The rules are checked before any resource is declared, against what ECR accepts, and a stable repository or an unknown component is refused. **Upgrade:** none: nil declares exactly what it declared before.
+
 ## v0.10.0
 
 `pkg/registry`: **`DeployS3Config.Vendor` (new, optional) names the Lambda-archive bucket by its vendor**: `<vendor>-artifacts-<account-id>-<short region>`, for example `trustform-artifacts-<account-id>-euc1` (`VendorBucketName`, new; `eu-central-1` is `euc1`, `eu-west-1` `euw1`, `eu-north-1` `eun1`; any other region is refused, not guessed; a vendor must be a lower-case name segment). Until now the bucket was always `artifacts-<account-id>-<region>`, one per account, so a second owner's bucket in a shared account (TrustForm's preview bucket in the shared devel account, beside kernel's) would have collided, and the name did not follow NAME-2 (vendor first) and NAME-8 (short region) of arch's naming rules. The bucket's kind-by-kind behaviour is unchanged (preview lifecycle, stable Object Lock, access by readers). **Upgrade:** none: `Vendor` empty keeps the existing name, so a bucket already deployed does not move.

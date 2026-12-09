@@ -1,8 +1,10 @@
 package registry
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 
 	"github.com/pulumi/pulumi-aws/sdk/v7/go/aws"
@@ -39,6 +41,13 @@ type (
 		// a deployment sets PinnedPreviewECRLifecycle() here once the
 		// pinner runs. A stable repository is append-only and refuses it.
 		Lifecycle *ECRLifecyclePolicy
+
+		// RepositoryRules states the whole lifecycle policy of single
+		// repositories, keyed by component (an entry of Project.ECR). A
+		// repository it names takes these rules instead of the kind's default
+		// or Lifecycle; every other repository is unaffected, and nil changes
+		// nothing. Preview only, like Lifecycle.
+		RepositoryRules map[string]ECRLifecycleRules
 	}
 
 	// DeployS3Config holds configuration for S3 bucket deployment
@@ -111,6 +120,10 @@ func DeployECR(c *pulumi.Context, logger *slog.Logger, cfg DeployECRConfig) erro
 		lifecyclePolicy = *cfg.Lifecycle
 	}
 
+	if err := cfg.checkRepositoryRules(); err != nil {
+		return fmt.Errorf("deploy ECR %s: %w", cfg.Project.Name, err)
+	}
+
 	readerAccounts := DefaultReaderAccountsForKind(cfg.Kind, cfg.ReaderAccounts)
 
 	logger.InfoContext(ctx, "repository configuration",
@@ -125,7 +138,7 @@ func DeployECR(c *pulumi.Context, logger *slog.Logger, cfg DeployECRConfig) erro
 		if err := deployECRRepository(
 			c, logger, cfg.AWSProvider,
 			repoName, cfg.Region, cfg.AccountID,
-			tagMutability, tagMutabilityExclusionFilters, lifecyclePolicy, readerAccounts,
+			tagMutability, tagMutabilityExclusionFilters, lifecyclePolicy, cfg.RepositoryRules[component], readerAccounts,
 			slices.Contains(cfg.Retiring, component),
 		); err != nil {
 			return fmt.Errorf("deploy ECR repository %s: %w", repoName, err)
@@ -136,6 +149,31 @@ func DeployECR(c *pulumi.Context, logger *slog.Logger, cfg DeployECRConfig) erro
 		slog.String("project", cfg.Project.Name),
 		slog.Int("ecr_repositories_created", len(repoNames)),
 	)
+
+	return nil
+}
+
+// checkRepositoryRules refuses, before any resource is declared, rules on a
+// stable repository, rules for a component the project does not have (a typo
+// would silently leave the default in place) and rules ECR would not take.
+func (cfg DeployECRConfig) checkRepositoryRules() error {
+	if len(cfg.RepositoryRules) == 0 {
+		return nil
+	}
+
+	if cfg.Kind == RepositoryKindStable {
+		return errors.New("a stable repository is append-only and takes no lifecycle rules")
+	}
+
+	for _, component := range slices.Sorted(maps.Keys(cfg.RepositoryRules)) {
+		if !slices.Contains(cfg.Project.ECR, component) {
+			return fmt.Errorf("lifecycle rules for %q, which is not one of the project's repositories", component)
+		}
+
+		if err := cfg.RepositoryRules[component].Validate(); err != nil {
+			return fmt.Errorf("repository %q: %w", component, err)
+		}
+	}
 
 	return nil
 }
@@ -203,6 +241,7 @@ func deployECRRepository(
 	tagMutability string,
 	tagMutabilityExclusionFilters []string,
 	lifecyclePolicy ECRLifecyclePolicy,
+	lifecycleRules ECRLifecycleRules,
 	readerAccounts []string,
 	forceDelete bool,
 ) error {
@@ -225,7 +264,11 @@ func deployECRRepository(
 
 	// Layer 2: Configure lifecycle
 	lifecycleResourceName := fmt.Sprintf("%s/lifecycle/%s", name, region)
-	if err := ConfigureLifecycle(c, logger, awsProvider, repository, lifecycleResourceName, lifecyclePolicy); err != nil {
+	if lifecycleRules != nil {
+		if err := putLifecyclePolicy(c, awsProvider, repository, lifecycleResourceName, lifecycleRules.documentRules()); err != nil {
+			return fmt.Errorf("configure lifecycle: %w", err)
+		}
+	} else if err := ConfigureLifecycle(c, logger, awsProvider, repository, lifecycleResourceName, lifecyclePolicy); err != nil {
 		return fmt.Errorf("configure lifecycle: %w", err)
 	}
 

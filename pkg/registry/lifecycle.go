@@ -188,7 +188,28 @@ func ConfigureLifecycle(
 		return nil
 	}
 
-	lifecyclePolicyDoc, err := ecr.GetLifecyclePolicyDocument(c, &ecr.GetLifecyclePolicyDocumentArgs{
+	if err := putLifecyclePolicy(c, awsProvider, repository, resourceName, rules); err != nil {
+		return err
+	}
+
+	logger.InfoContext(ctx, "lifecycle policy applied",
+		slog.String("repository", resourceName),
+		slog.Int("keep_last", policy.KeepLast),
+		slog.Int("max_age_days", policy.MaxAgeDays),
+	)
+
+	return nil
+}
+
+// putLifecyclePolicy renders the rules and attaches them to the repository.
+func putLifecyclePolicy(
+	c *pulumi.Context,
+	awsProvider *aws.Provider,
+	repository *ecr.Repository,
+	resourceName string,
+	rules []ecr.GetLifecyclePolicyDocumentRule,
+) error {
+	document, err := ecr.GetLifecyclePolicyDocument(c, &ecr.GetLifecyclePolicyDocumentArgs{
 		Rules: rules,
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
@@ -197,17 +218,11 @@ func ConfigureLifecycle(
 
 	_, err = ecr.NewLifecyclePolicy(c, resourceName, &ecr.LifecyclePolicyArgs{
 		Repository: repository.Name,
-		Policy:     pulumi.String(lifecyclePolicyDoc.Json),
+		Policy:     pulumi.String(document.Json),
 	}, pulumi.Provider(awsProvider))
 	if err != nil {
 		return fmt.Errorf("create lifecycle policy: %w", err)
 	}
-
-	logger.InfoContext(ctx, "lifecycle policy applied",
-		slog.String("repository", resourceName),
-		slog.Int("keep_last", policy.KeepLast),
-		slog.Int("max_age_days", policy.MaxAgeDays),
-	)
 
 	return nil
 }
