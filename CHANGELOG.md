@@ -3,7 +3,7 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
-## Unreleased
+## v0.10.1
 
 New helpers for a program that states its publish identities itself (docs/decisions/0002-release-role-helpers.md): `registry.DeployProjectReleaseRole` (a `release-<role>` role from a release override, with optional extra tag families; `ReleaseTagSubjects`, `CheckReleaseExtraTagPatterns` and `ProjectRepositoriesARN` beside it), `registry.DeployArchivePutGrant` and `ArchivePutPolicy` (publish Lambda archives, no delete), `ecrcache.DeployPullThroughGrant` (pull through one cache rule), and `pkg/githubsubject` (new), which looks up GitHub's numeric ids and states the immutable-form `subject_prefix`. The module now requires `github.com/pulumi/pulumi-github/sdk/v6` v6.15.0; only `pkg/githubsubject` imports it. **Upgrade:** none: nothing existing changes.
 
