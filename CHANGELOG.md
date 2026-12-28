@@ -3,7 +3,7 @@
 Entries are written for someone deciding whether to bump: what changed for
 them, and for anything breaking, what to do.
 
-## Unreleased
+## v0.11.0
 
 `pkg/registry`: **a vendor bucket (`DeployS3Config.Vendor`) can be in any AWS region.** The short region code was known for `eu-central-1`, `eu-west-1` and `eu-north-1` only; it is now derived from the region name (`ShortRegion`, new: geo, `g` for `-gov`, direction `c n s e w ne nw se sw`, number, so `us-east-1` is `use1` and `ap-southeast-2` is `apse2`), and those three names are unchanged. A region the rule does not cover (for example `us-iso-east-1`) takes `DeployS3Config.ShortRegion` (new, optional; `VendorBucketNameWithShortRegion` for the name alone). A name over S3's 63 characters is now refused before anything is declared. Policy documents still write ARNs of the `aws` partition only. **Upgrade:** none: every bucket name that could be produced before is the same.
 
