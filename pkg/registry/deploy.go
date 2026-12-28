@@ -63,6 +63,11 @@ type (
 		// existing name, so a bucket already deployed does not move.
 		Vendor string
 
+		// ShortRegion states the region's short code in a vendor bucket name,
+		// for a region ShortRegion() cannot derive one for. Empty derives it.
+		// Only with Vendor; see VendorBucketNameWithShortRegion.
+		ShortRegion string
+
 		// Reader accounts for cross-account access
 		ReaderAccounts ReaderAccountIDs
 
@@ -164,9 +169,12 @@ func DeployS3(c *pulumi.Context, logger *slog.Logger, cfg DeployS3Config) error 
 	// Bucket name is generated from accountID and region (not project-specific)
 	bucketResourceName := fmt.Sprintf("artifacts-%s-%s", string(cfg.Kind), cfg.Region)
 	bucketName := ArtifactsBucketName(accountID, cfg.Region)
+	if cfg.Vendor == "" && cfg.ShortRegion != "" {
+		return fmt.Errorf("S3 bucket name: ShortRegion %q needs Vendor: set Vendor or remove ShortRegion", cfg.ShortRegion)
+	}
 	if cfg.Vendor != "" {
 		var err error
-		if bucketName, err = VendorBucketName(cfg.Vendor, accountID, cfg.Region); err != nil {
+		if bucketName, err = VendorBucketNameWithShortRegion(cfg.Vendor, accountID, cfg.Region, cfg.ShortRegion); err != nil {
 			return fmt.Errorf("S3 bucket name: %w", err)
 		}
 		bucketResourceName = fmt.Sprintf("%s-artifacts-%s-%s", cfg.Vendor, string(cfg.Kind), cfg.Region)
