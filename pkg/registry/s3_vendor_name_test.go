@@ -12,8 +12,8 @@ func TestVendorBucketName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "trustform-artifacts-111122223333-euc1", got)
 
-	_, err = VendorBucketName("trustform", "111122223333", "us-east-1")
-	assert.Error(t, err, "a region without a short code is refused, not guessed")
+	_, err = VendorBucketName("trustform", "111122223333", "us-iso-east-1")
+	assert.Error(t, err, "a region outside the rule is refused, not guessed")
 
 	for _, bad := range []string{"", "Trust", "a_b", "a.b", "a/b", "a b"} {
 		_, err = VendorBucketName(bad, "111122223333", "eu-central-1")

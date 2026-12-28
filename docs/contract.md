@@ -36,6 +36,15 @@ one ships with an alias in the same release.
 | `codeartifact.Deploy` | `aws:codeartifact/domain:Domain` | `codeartifact-<domain>` |
 | | `aws:codeartifact/repository:Repository` | `codeartifact-<domain>-<repository>` |
 
+With `DeployS3Config.Vendor` the bucket is
+`<vendor>-artifacts-<account-id>-<short region>`, at most 63 characters. The
+short region is derived from a region `<geo>[-gov]-<direction>-<number>` as
+geo, `g` for `-gov`, the direction (`c n s e w ne nw se sw`) and the number:
+`eu-central-1` is `euc1`, `ap-southeast-2` is `apse2`. No two regions share
+one. Any other region takes `DeployS3Config.ShortRegion`, which may not have
+the form of a derived code; the caller keeps such codes distinct. A derived
+code does not change.
+
 The functions register their resources directly under the caller's stack, not
 under a component: adopting a stack that already had them keeps every URN
 without an alias.

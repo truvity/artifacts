@@ -110,30 +110,37 @@ func ExportS3BucketURL(c *pulumi.Context, bucket *s3.Bucket, exportName string) 
 	c.Export(fmt.Sprintf("bucket_%s_url", sanitized), bucket.BucketDomainName)
 }
 
-// shortRegions are the short region codes of bucket names (NAME-8: a new
-// bucket carries `-euc1`, not `-eu-central-1`).
-var shortRegions = map[string]string{
-	"eu-central-1": "euc1",
-	"eu-west-1":    "euw1",
-	"eu-north-1":   "eun1",
-}
-
 // VendorBucketName is the name of a vendor's bucket for its Lambda archives:
 // `<vendor>-artifacts-<account-id>-<short region>` (NAME-2, NAME-8: the vendor
 // is the first segment of a flat name on a shared account, and a new bucket
 // carries the short region code). It is the name DeployS3 gives a bucket when
 // DeployS3Config.Vendor is set; without a vendor the bucket keeps
-// ArtifactsBucketName's form.
+// ArtifactsBucketName's form. The short code is ShortRegion's; for a region it
+// does not cover, use VendorBucketNameWithShortRegion.
 func VendorBucketName(vendor, accountID, region string) (string, error) {
-	short, ok := shortRegions[region]
-	if !ok {
-		return "", fmt.Errorf("no short code for region %q (add it to shortRegions)", region)
+	return VendorBucketNameWithShortRegion(vendor, accountID, region, "")
+}
+
+// VendorBucketNameWithShortRegion is VendorBucketName with the region's short
+// code stated (DeployS3Config.ShortRegion), for a region ShortRegion does not
+// cover. Empty derives it. For a covered region a stated code must equal the
+// derived one; otherwise it is lower-case letters and digits, not of the form
+// of a derived code, and the caller keeps it distinct between such regions.
+func VendorBucketNameWithShortRegion(vendor, accountID, region, shortRegion string) (string, error) {
+	short, err := shortRegionFor(region, shortRegion)
+	if err != nil {
+		return "", err
 	}
 	if vendor == "" || strings.ContainsAny(vendor, "_./ ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 		return "", fmt.Errorf("vendor %q is not a lower-case bucket name segment", vendor)
 	}
 
-	return fmt.Sprintf("%s-artifacts-%s-%s", vendor, accountID, short), nil
+	name := fmt.Sprintf("%s-artifacts-%s-%s", vendor, accountID, short)
+	if len(name) > maxBucketNameLength {
+		return "", fmt.Errorf("bucket name %q is %d characters, S3 takes %d: shorten vendor %q or the short region", name, len(name), maxBucketNameLength, vendor)
+	}
+
+	return name, nil
 }
 
 // ArtifactsBucketName constructs the S3 bucket name for artifact storage.

@@ -56,7 +56,9 @@ func deployS3With(t *testing.T, cfg DeployS3Config) map[string][]resource.Proper
 			return err
 		}
 
-		cfg.Region = "eu-central-1"
+		if cfg.Region == "" {
+			cfg.Region = "eu-central-1"
+		}
 		cfg.AWSProvider = provider
 		cfg.AccountID = "111122223333"
 
